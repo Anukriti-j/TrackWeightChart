@@ -11,7 +11,7 @@ import SwiftUI
 struct TrackWeightChartApp: App {
     var body: some Scene {
         WindowGroup {
-            WeeklyChartView()
+            WeightTrackerChartsView()
         }
     }
 }
