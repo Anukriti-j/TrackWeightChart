@@ -15,7 +15,7 @@ struct DayWeight: Identifiable {
         entries.max(by: { $0.weight < $1.weight })
     }
     
-    // Find the min/max weight for the vertical range bars
+    // the min/max weight for the vertical range bars
     var minWeight: Double? {
         entries.min(by: { $0.weight < $1.weight })?.weight
     }
