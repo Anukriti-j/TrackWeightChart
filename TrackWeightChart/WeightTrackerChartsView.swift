@@ -25,11 +25,7 @@ struct WeightTrackerChartsView: View {
             .padding()
             
         }
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color(red: 0.82, green: 0.88, blue: 0.82))
-        )
-        .padding()
+        .background(Color(red: 0.82, green: 0.88, blue: 0.82))
     }
 }
 
@@ -48,8 +44,12 @@ struct WeeklyWeightChartView: View {
         data.compactMap(\.highest)
     }
     
+    private var latestPerDay: [WeightEntry] {
+        data.compactMap(\.latest)
+    }
+    
     private var todayEntry: WeightEntry? {
-        highestPerDay.first {
+        latestPerDay.first {
             calendar.isDate($0.date, inSameDayAs: Date())
         }
     }
@@ -58,9 +58,10 @@ struct WeeklyWeightChartView: View {
         VStack(alignment: .leading, spacing: 0) {
             Chart {
                 dayBackgroundBands
-                allWeightPoints
-                highestWeightLine
                 todayIndicator
+                //                highestWeightLine
+                allWeightPoints
+                latestWeightHighlight
                 
                 if let selectedDate {
                     RuleMark(x: .value("Selected", selectedDate))
@@ -81,13 +82,15 @@ struct WeeklyWeightChartView: View {
             .overlay(alignment: .topLeading) {
                 if let date = selectedDate,
                    let x = selectedX,
-                   let entry = highestPerDay.first(where: { $0.date == date }) {
+                   let entry = latestPerDay.first(where: {
+                       calendar.isDate($0.date, inSameDayAs: date)
+                   }) {
                     
                     Text("\(entry.weight, specifier: "%.1f") kg")
                         .font(.caption.bold())
                         .padding(8)
-                        .background(.black.opacity(0.8))
-                        .foregroundColor(.white)
+                        .background(.white.opacity(0.8))
+                        .foregroundColor(.green)
                         .cornerRadius(8)
                         .position(x: x, y: 12
                         )
@@ -137,7 +140,7 @@ private extension WeeklyWeightChartView {
                     yStart: .value("Min", min),
                     yEnd: .value("Max", max)
                 )
-                .cornerRadius(6)
+                .cornerRadius(2)
                 .foregroundStyle(.green.opacity(0.15))
             }
         }
@@ -152,30 +155,30 @@ private extension WeeklyWeightChartView {
                     x: .value("Day", calendar.startOfDay(for: entry.date)),
                     y: .value("Weight", entry.weight)
                 )
-                .symbolSize(60)
-                .foregroundStyle(.green.opacity(0.25))
+                .symbolSize(80)
+                .foregroundStyle(.darkGreen.opacity(0.25))
             }
         }
     }
     
-    @ChartContentBuilder
-    var highestWeightLine: some ChartContent {
-        ForEach(highestPerDay) { entry in
-            PointMark(
-                x: .value("Day", calendar.startOfDay(for: entry.date)),
-                y: .value("Weight", entry.weight)
-            )
-            .symbolSize(80)
-            .foregroundStyle(.green)
-            LineMark(
-                x: .value("Day", calendar.startOfDay(for: entry.date)),
-                y: .value("Weight", entry.weight)
-            )
-            .lineStyle(.init(lineWidth: 4))
-            .foregroundStyle(.green)
-        }
-    }
-    
+    //    @ChartContentBuilder
+    //    var highestWeightLine: some ChartContent {
+    //        ForEach(highestPerDay) { entry in
+    //            PointMark(
+    //                x: .value("Day", calendar.startOfDay(for: entry.date)),
+    //                y: .value("Weight", entry.weight)
+    //            )
+    //            .symbolSize(80)
+    //            .foregroundStyle(.green)
+    //            LineMark(
+    //                x: .value("Day", calendar.startOfDay(for: entry.date)),
+    //                y: .value("Weight", entry.weight)
+    //            )
+    //            .lineStyle(.init(lineWidth: 4))
+    //            .foregroundStyle(.green)
+    //        }
+    //    }
+    //
     @ChartContentBuilder
     var todayIndicator: some ChartContent {
         if let entry = todayEntry {
@@ -200,20 +203,27 @@ private extension WeeklyWeightChartView {
                 y: .value("Weight", entry.weight)
             )
             .symbolSize(260)
-            .foregroundStyle(.green.opacity(0.25))
-            
-            // Main point
-            PointMark(
-                x: .value("Today", calendar.startOfDay(for: entry.date)),
-                y: .value("Weight", entry.weight)
-            )
-            .symbolSize(120)
-            .foregroundStyle(.green)
-            .shadow(color: .green.opacity(0.6), radius: 14)
-            
+            .foregroundStyle(.darkGreen.opacity(0.25))
         }
     }
     
+    @ChartContentBuilder
+    var latestWeightHighlight: some ChartContent {
+        ForEach(latestPerDay) { entry in
+            PointMark(x: .value("Day", calendar.startOfDay(for: entry.date)),
+                      y: .value("Weigh", entry.weight)
+            )
+            .symbolSize(100)
+            .foregroundStyle(Color.darkGreen)
+            
+            LineMark(
+                x: .value("Day", calendar.startOfDay(for: entry.date)),
+                y: .value("Weight", entry.weight)
+            )
+            .lineStyle(.init(lineWidth: 4))
+            .foregroundStyle(Color.darkGreen)
+        }
+    }
 }
 
 private extension WeeklyWeightChartView {
@@ -228,25 +238,30 @@ private extension WeeklyWeightChartView {
             AxisValueLabel {
                 if let v = value.as(Int.self) {
                     Text("\(v)")
-                        .font(.caption)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.black)
                 }
             }
         }
     }
     
     var xAxis: some AxisContent {
-        AxisMarks(values: xDates) { value in
-            AxisGridLine()
-                .foregroundStyle(.gray.opacity(0.4))
-            
-            //            AxisTick(length: 6)
-            
-            AxisValueLabel {
-                if let date = value.as(Date.self) {
+        AxisMarks(values: .stride(by: .day)) { value in
+            if let date = value.as(Date.self) {
+                if !calendar.isDate(date, inSameDayAs: Date()) {
+                    AxisGridLine()
+                        .foregroundStyle(.gray.opacity(0.4))
+                }
+                
+                
+                //            AxisTick(length: 6)
+                
+                AxisValueLabel {
                     VStack(spacing: 2) {
                         Text(date, format: .dateTime.day())
                             .font(.caption)
                             .fontWeight(.bold)
+                            .foregroundStyle(.black)
                         
                         if calendar.component(.day, from: date) == calendar.component(.day, from: xDates.first!) {
                             Text(date, format: .dateTime.month(.abbreviated))
@@ -256,8 +271,7 @@ private extension WeeklyWeightChartView {
                         }
                     }
                 }
-            }.offset(y: 8)
-            
+            }
         }
     }
 }
