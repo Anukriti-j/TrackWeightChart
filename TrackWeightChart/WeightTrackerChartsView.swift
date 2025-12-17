@@ -33,11 +33,16 @@ struct WeeklyWeightChartView: View {
     @State private var selectedDate: Date?
     @State private var selectedX: CGFloat?
     
+    private let hitRadius: CGFloat = 10
     private let calendar = Calendar.current
     private let data = DayWeight.mockWeek()
     
     private var xDates: [Date] {
         data.map { calendar.startOfDay(for: $0.day) }
+    }
+    
+    private var tickDates: [Date] {
+        xDates.sorted()
     }
     
     private var highestPerDay: [WeightEntry] {
@@ -48,6 +53,12 @@ struct WeeklyWeightChartView: View {
         data.compactMap(\.latest)
     }
     
+    private var latestPerDayNormalized: [(date: Date, entry: WeightEntry)] {
+        latestPerDay.map {
+            (calendar.startOfDay(for: $0.date), $0)
+        }
+    }
+    
     private var todayEntry: WeightEntry? {
         latestPerDay.first {
             calendar.isDate($0.date, inSameDayAs: Date())
@@ -55,42 +66,39 @@ struct WeeklyWeightChartView: View {
     }
     
     var body: some View {
+        let firstDay = calendar.startOfDay(for: xDates.min()!)
+        let lastDay = calendar.startOfDay(for: xDates.max()!)
+        let start = firstDay
+        let end = calendar.date(byAdding: .day, value: 1, to: lastDay)!
+        
         VStack(alignment: .leading, spacing: 0) {
             Chart {
                 dayBackgroundBands
+                allWeightPoints
                 todayIndicator
                 //                highestWeightLine
-                allWeightPoints
                 latestWeightHighlight
                 
                 if let selectedDate {
                     RuleMark(x: .value("Selected", selectedDate))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .foregroundStyle(.darkGreen.opacity(0.2))
                         .lineStyle(.init(lineWidth: 1))
                 }
             }
             .chartYScale(domain: 0...250)
-            .chartXScale(
-                domain:
-                    xDates.first! ...
-                calendar.date(byAdding: .day, value: 1,
-                              to: max(xDates.last!,
-                                      calendar.startOfDay(for: Date())))!
-            )
+            .chartXScale(domain: start ... end)
             .chartYAxis { yAxis }
             .chartXAxis { xAxis }
             .overlay(alignment: .topLeading) {
                 if let date = selectedDate,
                    let x = selectedX,
-                   let entry = latestPerDay.first(where: {
-                       calendar.isDate($0.date, inSameDayAs: date)
-                   }) {
+                   let entry = latestPerDayNormalized.first(where: { $0.date == date })?.entry {
                     
                     Text("\(entry.weight, specifier: "%.1f") kg")
                         .font(.caption.bold())
                         .padding(8)
                         .background(.white.opacity(0.8))
-                        .foregroundColor(.green)
+                        .foregroundColor(.darkGreen)
                         .cornerRadius(8)
                         .position(x: x, y: 12
                         )
@@ -104,12 +112,33 @@ struct WeeklyWeightChartView: View {
                         .gesture(
                             DragGesture(minimumDistance: 0)
                                 .onChanged { value in
-                                    selectedX = value.location.x
+                                    let touch = value.location
                                     
-                                    if let date: Date = proxy.value(atX: value.location.x),
-                                       let entry = snappedEntry(for: date) {
-                                        selectedDate = calendar.startOfDay(for: entry.date)
+                                    // Find nearest latest entry by X distance first
+                                    guard let entry = nearestLatestEntry(to: touch.x, proxy: proxy) else {
+                                        selectedDate = nil
+                                        selectedX = nil
+                                        return
                                     }
+                                    
+                                    let entryDay = calendar.startOfDay(for: entry.date)
+                                    let entryPoint = CGPoint(
+                                        x: proxy.position(forX: entryDay) ?? .infinity,
+                                        y: proxy.position(forY: entry.weight) ?? .infinity
+                                    )
+                                    
+                                    // Require proximity in both axes
+                                    let dx = abs(touch.x - entryPoint.x)
+                                    let dy = abs(touch.y - entryPoint.y)
+                                    
+                                    guard dx <= hitRadius && dy <= hitRadius else {
+                                        selectedDate = nil
+                                        selectedX = nil
+                                        return
+                                    }
+                                    
+                                    selectedDate = entryDay
+                                    selectedX = entryPoint.x
                                 }
                                 .onEnded { _ in
                                     selectedDate = nil
@@ -118,7 +147,7 @@ struct WeeklyWeightChartView: View {
                         )
                 }
             }
-            .frame(height: 200)
+            .frame(height: 350)
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
         }
@@ -203,22 +232,22 @@ private extension WeeklyWeightChartView {
                 y: .value("Weight", entry.weight)
             )
             .symbolSize(260)
-            .foregroundStyle(.darkGreen.opacity(0.25))
+            .foregroundStyle(.white.opacity(0.5))
         }
     }
     
     @ChartContentBuilder
     var latestWeightHighlight: some ChartContent {
-        ForEach(latestPerDay) { entry in
-            PointMark(x: .value("Day", calendar.startOfDay(for: entry.date)),
-                      y: .value("Weigh", entry.weight)
+        ForEach(latestPerDayNormalized.sorted(by: { $0.date < $1.date }), id: \.date) { item in
+            PointMark(x: .value("Day", item.date),
+                      y: .value("Weigh", item.entry.weight)
             )
             .symbolSize(100)
             .foregroundStyle(Color.darkGreen)
             
             LineMark(
-                x: .value("Day", calendar.startOfDay(for: entry.date)),
-                y: .value("Weight", entry.weight)
+                x: .value("Day", item.date),
+                y: .value("Weight", item.entry.weight)
             )
             .lineStyle(.init(lineWidth: 4))
             .foregroundStyle(Color.darkGreen)
@@ -246,28 +275,26 @@ private extension WeeklyWeightChartView {
     }
     
     var xAxis: some AxisContent {
-        AxisMarks(values: .stride(by: .day)) { value in
+        AxisMarks(preset: .aligned, position: .automatic, values: tickDates) { value in
             if let date = value.as(Date.self) {
                 if !calendar.isDate(date, inSameDayAs: Date()) {
                     AxisGridLine()
                         .foregroundStyle(.gray.opacity(0.4))
                 }
-                
-                
-                //            AxisTick(length: 6)
-                
+
                 AxisValueLabel {
                     VStack(spacing: 2) {
                         Text(date, format: .dateTime.day())
                             .font(.caption)
                             .fontWeight(.bold)
                             .foregroundStyle(.black)
-                        
-                        if calendar.component(.day, from: date) == calendar.component(.day, from: xDates.first!) {
+
+                        if let firstTickDate = tickDates.first, calendar.isDate(date, inSameDayAs: firstTickDate) {
                             Text(date, format: .dateTime.month(.abbreviated))
                                 .font(.caption)
                                 .textCase(.uppercase)
                                 .foregroundStyle(.gray)
+                                .padding(.leading, 14)
                         }
                     }
                 }
@@ -278,13 +305,24 @@ private extension WeeklyWeightChartView {
 
 private extension WeeklyWeightChartView {
     
-    private func snappedEntry(for date: Date) -> WeightEntry? {
-        highestPerDay.min {
-            abs($0.date.timeIntervalSince(date)) <
-                abs($1.date.timeIntervalSince(date))
+    private func nearestLatestEntry(
+        to locationX: CGFloat,
+        proxy: ChartProxy
+    ) -> WeightEntry? {
+        
+        latestPerDay.min { lhs, rhs in
+            let lhsX = proxy.position(forX: calendar.startOfDay(for: lhs.date)) ?? .infinity
+            let rhsX = proxy.position(forX: calendar.startOfDay(for: rhs.date)) ?? .infinity
+            return abs(lhsX - locationX) < abs(rhsX - locationX)
         }
     }
     
+    private func snappedEntry(for date: Date) -> Date? {
+        latestPerDayNormalized.min {
+            abs($0.date.timeIntervalSince(date)) <
+                abs($1.date.timeIntervalSince(date))
+        }?.date
+    }
 }
 
 #Preview {

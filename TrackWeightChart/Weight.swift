@@ -37,7 +37,7 @@ extension DayWeight {
         
         return (0..<7).map { offset in
             let day = calendar.date(byAdding: .day, value: -offset, to: today)!
-            let count = Int.random(in: 1...3)
+            let count = Int.random(in: 1...6)
             
             let entries = (0..<count).map { i in
                 WeightEntry(
